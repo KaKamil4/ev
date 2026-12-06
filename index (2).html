@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RR · Winrate · EV</title>
+<style>
+  :root {
+    --bg:#f6f5f1; --card:#fff; --text:#1c1c1a; --muted:#77756e; --line:#e2e0d8;
+    --accent:#2f6fed; --lock:#d98a00; --pos:#1a8a4a; --neg:#c93b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141412; --card:#1e1e1b; --text:#f0eee8; --muted:#97948b; --line:#33322d;
+            --accent:#6c9bff; --lock:#f0b035; --pos:#4cc47f; --neg:#ef6b6b; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; padding:20px;
+         background:var(--bg); color:var(--text);
+         font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .app { width:100%; max-width:480px; background:var(--card); border:1px solid var(--line);
+         border-radius:16px; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin:0 0 22px; }
+  .row { margin-bottom:22px; }
+  .head { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+  .name { font-size:14px; color:var(--muted); }
+  .val { font-size:26px; font-variant-numeric:tabular-nums; font-weight:600; margin:0 12px 0 auto; }
+  .lockbtn { border:1px solid var(--line); background:transparent; color:var(--muted);
+             border-radius:8px; padding:6px 10px; font-size:12px; cursor:pointer; }
+  .lockbtn[aria-pressed="true"] { border-color:var(--lock); color:var(--lock); font-weight:600; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  input[type=range]:disabled { accent-color:var(--lock); opacity:.6; }
+  .ev-pos { color:var(--pos); } .ev-neg { color:var(--neg); }
+  .formula { font-size:12px; color:var(--muted); border-top:1px solid var(--line);
+             padding-top:14px; line-height:1.6; }
+</style>
+</head>
+<body>
+<main class="app">
+  <h1>RR · Winrate · EV</h1>
+  <p class="sub">Lock one, drag another — the third adjusts to keep the math true.</p>
+  <div id="rows"></div>
+  <div class="formula">EV (in R per trade) = Winrate × (RR + 1) − 1<br>Breakeven winrate = 1 / (RR + 1)</div>
+</main>
+
+<script>
+const defs = {
+  rr: { label:"Risk : Reward (RR)", min:0.1,  max:10, step:0.01,  fmt:v => v.toFixed(2) },
+  wr: { label:"Winrate",            min:0.01, max:0.99, step:0.001, fmt:v => (v*100).toFixed(1)+"%" },
+  ev: { label:"Expected Value (R)", min:-1,   max:5,  step:0.01,  fmt:v => (v>=0?"+":"")+v.toFixed(2)+"R" }
+};
+const state = { rr:2, wr:0.5, ev:0.5 };
+state.ev = state.wr*(state.rr+1)-1;
+let locked = "rr";
+
+// solve the missing variable from the other two
+function solve(key, s) {
+  if (key==="ev") return s.wr*(s.rr+1)-1;
+  if (key==="rr") return (s.ev+1)/s.wr-1;
+  return (s.ev+1)/(s.rr+1);
+}
+const clamp = (v,k) => Math.min(defs[k].max, Math.max(defs[k].min, v));
+
+function onSlide(key, value) {
+  const other = ["rr","wr","ev"].find(k => k!==key && k!==locked);
+  const s = { ...state, [key]:value };
+  let o = solve(other, s);
+  if (o<defs[other].min || o>defs[other].max) {
+    // other hit its limit: pin it and back-solve the dragged slider so the equation holds
+    o = clamp(o, other);
+    s[other] = o;
+    s[key] = clamp(solve(key, s), key);
+    s[other] = solve(other, s);
+  } else s[other] = o;
+  Object.assign(state, s);
+  render();
+}
+
+const rows = document.getElementById("rows"), els = {};
+for (const k of ["rr","wr","ev"]) {
+  const d = defs[k], div = document.createElement("div");
+  div.className = "row";
+  div.innerHTML = `<div class="head"><span class="name">${d.label}</span>
+    <span class="val"></span><button class="lockbtn" aria-pressed="false"></button></div>
+    <input type="range" min="${d.min}" max="${d.max}" step="${d.step}">`;
+  rows.appendChild(div);
+  els[k] = { val:div.querySelector(".val"), btn:div.querySelector(".lockbtn"), rng:div.querySelector("input") };
+  els[k].rng.addEventListener("input", e => onSlide(k, parseFloat(e.target.value)));
+  els[k].btn.addEventListener("click", () => { locked = k; render(); });
+}
+
+function render() {
+  for (const k of ["rr","wr","ev"]) {
+    const e = els[k];
+    e.val.textContent = defs[k].fmt(state[k]);
+    e.rng.value = state[k];
+    e.rng.disabled = (k===locked);
+    e.btn.setAttribute("aria-pressed", k===locked);
+    e.btn.textContent = k===locked ? "🔒 Locked" : "Lock";
+  }
+  els.ev.val.className = "val " + (state.ev>=0 ? "ev-pos" : "ev-neg");
+}
+render();
+</script>
+</body>
+</html>
